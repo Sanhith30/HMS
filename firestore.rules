@@ -1,0 +1,163 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function getRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && getRole() == 'admin';
+    }
+
+    function isDoctor() {
+      return isAuthenticated() && getRole() == 'doctor';
+    }
+
+    function isPatient() {
+      return isAuthenticated() && getRole() == 'patient';
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Users collection
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin() || isDoctor();
+      allow create: if isAuthenticated();
+      allow update: if isOwner(userId) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Patients — patients can read/write their own, doctors & admins can read all
+    match /patients/{patientId} {
+      allow read: if isOwner(patientId) || isAdmin() || isDoctor();
+      allow create: if isAuthenticated();
+      allow update: if isOwner(patientId) || isAdmin() || isDoctor();
+      allow delete: if isAdmin();
+    }
+
+    // Doctors — doctors can update their own, admins can do everything
+    match /doctors/{doctorId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() || isOwner(doctorId);
+      allow delete: if isAdmin();
+    }
+
+    // Appointments
+    match /appointments/{appointmentId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientId == request.auth.uid ||
+        resource.data.doctorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isAuthenticated();
+      allow update: if isAdmin() || isDoctor() || isOwner(resource.data.patientId);
+      allow delete: if isAdmin();
+    }
+
+    // Medical Records — own patients or doctor assigned, admins
+    match /medicalRecords/{recordId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientId == request.auth.uid ||
+        resource.data.doctorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create, update: if isDoctor() || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Prescriptions
+    match /prescriptions/{prescriptionId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientId == request.auth.uid ||
+        resource.data.doctorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create, update: if isDoctor() || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Bills & Payments — patients see own, admin sees all
+    match /bills/{billId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientId == request.auth.uid || isAdmin()
+      );
+      allow create: if isAdmin() || isDoctor();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientId == request.auth.uid || isAdmin()
+      );
+      allow create: if isAuthenticated();
+      allow update: if isAdmin();
+    }
+
+    // Labs — patients see own results, doctors and admins see all
+    match /labs/{labId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientId == request.auth.uid ||
+        isDoctor() || isAdmin()
+      );
+      allow create, update: if isDoctor() || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Departments, Rooms, Wards — read by all authenticated, write by admin
+    match /departments/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    match /rooms/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    match /wards/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    // Pharmacy & Inventory — read by authenticated, write by admin
+    match /pharmacy/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    match /inventory/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    // Feedback — patients can write own, everyone authenticated can read
+    match /feedback/{feedbackId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update, delete: if isAdmin();
+    }
+
+    // Insurance
+    match /insurance/{docId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientId == request.auth.uid || isAdmin()
+      );
+      allow write: if isAdmin();
+    }
+
+    // Notifications
+    match /notifications/{docId} {
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow write: if isAdmin();
+    }
+  }
+}
